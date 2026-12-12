@@ -1,0 +1,74 @@
+# Checks for every push to main/dev and every pull request. A merge to main is a deployment (Argo CD syncs main),
+# so these jobs are required checks in the "Protect main" ruleset: Workflow lint, Manifests, Checkov.
+# Tool images are written out as name:tag@sha256:<digest>; Renovate updates tag and digest together.
+name: Checks
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  workflow-lint:
+    name: Workflow lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: actionlint
+        run: docker run --rm -v "$PWD":/repo -w /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
+
+      # Checkov and actionlint do not look inside "run:" scripts, so this catches images pinned by tag only
+      - name: Container images pinned by digest
+        run: bash scripts/check-image-pins.sh
+
+  manifests:
+    name: Manifests
+    runs-on: ubuntu-latest
+    env:
+      # Schemas for kinds that are not built into Kubernetes (Argo CD Application), pinned to a commit
+      CRD_SCHEMAS: https://raw.githubusercontent.com/datreeio/CRDs-catalog/d2e317b7e8745be8edec578f8fab731be1a4a345/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Each app is built the way Argo CD builds it (kustomize), then the result is checked against the
+      # Kubernetes schemas. -strict also rejects unknown fields, so a typo in a field name fails.
+      - name: Apps (kustomize build, kubeconform)
+        run: |
+          set -euo pipefail
+          mapfile -t apps < <(find apps -name kustomization.yaml -printf '%h\n' 2>/dev/null | sort)
+          if [ ${#apps[@]} -eq 0 ]; then echo "No kustomizations yet."; exit 0; fi
+          for app in "${apps[@]}"; do
+            echo "== ${app}"
+            docker run --rm -v "$PWD":/repo -w /repo registry.k8s.io/kustomize/kustomize:v5.8.3@sha256:429eda4a1c76a7de458d0c4ca3ded9b5d764899ff6bdaeccc1d98b1b6ee873e4 build "${app}" \
+              | docker run --rm -i ghcr.io/yannh/kubeconform:v0.8.0@sha256:faffaf43f95aa6425306e1ab8d6fcad72acb9049158f38e574c085ea1ec0f64e \
+                  -strict -summary -schema-location default -schema-location "${CRD_SCHEMAS}" -
+          done
+
+      - name: Argo CD applications (kubeconform)
+        run: |
+          set -euo pipefail
+          if [ -z "$(find argocd -name '*.yaml' 2>/dev/null)" ]; then echo "No Argo CD applications yet."; exit 0; fi
+          docker run --rm -v "$PWD":/repo -w /repo ghcr.io/yannh/kubeconform:v0.8.0@sha256:faffaf43f95aa6425306e1ab8d6fcad72acb9049158f38e574c085ea1ec0f64e \
+            -strict -summary -schema-location default -schema-location "${CRD_SCHEMAS}" argocd
+
+  checkov:
+    name: Checkov
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Checkov
+        run: docker run --rm -v "$PWD":/data bridgecrew/checkov:3.4.14@sha256:3f1d4443b31f76a125764803a786f1370a0fe84627d531e8890b7b5d35f73511 -d /data --framework kubernetes github_actions --compact --quiet
