@@ -16,6 +16,12 @@ The platform itself (server, k3s, Argo CD, Cloudflare) is built by the DevOps re
 | `apps/<name>/` | The Kubernetes manifests of one app, built with Kustomize (`kustomization.yaml`). |
 | `scripts/` | Helper scripts for the checks. |
 
+## Change the "platform is up" page
+
+Edit `apps/status-page/index.html` on `dev` and open a pull request to `main`. Kustomize turns the file into a
+ConfigMap whose name includes a hash of its content, so after the merge Argo CD rolls out a new pod with the new page
+within about 3 minutes (`https://status.valentinhoracek.com`, while the platform is up).
+
 ## Checks (required for merging to `main`)
 
 | Check | What it proves |
