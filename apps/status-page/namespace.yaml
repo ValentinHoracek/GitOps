@@ -1,0 +1,7 @@
+# Own namespace for the page: its objects and network rules stay separate from the rest of the cluster.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: status-page
+  labels:
+    app: status-page

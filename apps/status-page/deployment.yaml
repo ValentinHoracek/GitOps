@@ -1,0 +1,72 @@
+# One nginx pod that serves index.html (from the ConfigMap made by kustomization.yaml).
+# Hardened: no root, read-only root file system, no capabilities, no service account token.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: status-page
+  namespace: status-page
+  labels:
+    app: status-page
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: status-page
+  template:
+    metadata:
+      labels:
+        app: status-page
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        # High UID/GID (Checkov CKV_K8S_40): no clash with users on the host. The image works with any UID.
+        runAsNonRoot: true
+        runAsUser: 10101
+        runAsGroup: 10101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: nginx
+          image: nginxinc/nginx-unprivileged:1.31.7@sha256:09b0d3eda2aa592d2487f284519419015cab010d7df16cd0fe224b585fc60eb6
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8080
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10101
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 32Mi
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+          volumeMounts:
+            - name: html
+              mountPath: /usr/share/nginx/html
+              readOnly: true
+            # nginx writes its pid file and temp files here; the rest of the file system is read-only
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: html
+          configMap:
+            name: status-page-html # Kustomize adds the content hash to this name
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi
