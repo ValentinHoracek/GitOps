@@ -1,0 +1,22 @@
+# Traefik (built into k3s) sends requests for this host to the Service.
+# Cloudflare Tunnel and Access stand in front of Traefik, so only the owner gets here.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: status-page
+  namespace: status-page
+  labels:
+    app: status-page
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: status.valentinhoracek.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: status-page
+                port:
+                  name: http

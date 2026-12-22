@@ -1,0 +1,15 @@
+# Stable name and port for the page's pods: status-page:80 -> container port 8080.
+apiVersion: v1
+kind: Service
+metadata:
+  name: status-page
+  namespace: status-page
+  labels:
+    app: status-page
+spec:
+  selector:
+    app: status-page
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

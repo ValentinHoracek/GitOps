@@ -1,0 +1,25 @@
+# Argo CD app for the "platform is up" page: source (this repo, main, apps/status-page) -> destination (this cluster,
+# namespace status-page). The root app "platform" (created by the DevOps repo) reads argocd/apps/, so this file adds the app.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: status-page
+  namespace: argocd
+  # Deleting this Application also deletes what it deployed (not only the Application object)
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/ValentinHoracek/GitOps.git
+    targetRevision: main
+    path: apps/status-page
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: status-page
+  syncPolicy:
+    automated:
+      prune: true    # an object removed from git is removed from the cluster
+      selfHeal: true # a change made by hand in the cluster is put back
+    syncOptions:
+      - CreateNamespace=false # the namespace comes from apps/status-page/namespace.yaml

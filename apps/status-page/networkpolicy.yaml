@@ -1,0 +1,28 @@
+# Firewall around the page's pods: only Traefik may connect in (port 8080), the pods may connect out to nothing.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: status-page
+  namespace: status-page
+  labels:
+    app: status-page
+spec:
+  podSelector:
+    matchLabels:
+      app: status-page
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    # namespaceSelector and podSelector in ONE entry = both must match (Traefik pods in kube-system)
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+      ports:
+        - protocol: TCP
+          port: 8080
+  egress: [] # a static page needs no outbound traffic
