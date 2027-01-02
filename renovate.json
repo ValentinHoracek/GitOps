@@ -1,16 +1,22 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Renovate keeps the images up to date: app images in the Kubernetes manifests (apps/), tool images in the workflows (name:tag@sha256:digest, tag and digest updated together) and GitHub Actions (pinned to commit SHAs).",
+  "description": "Renovate keeps the images up to date: app images in the Kubernetes manifests (apps/), Helm chart versions in the Argo CD apps (argocd/apps/), images in the chart values (monitoring/, logging/), tool images in the workflows and scripts (name:tag@sha256:digest, tag and digest updated together) and GitHub Actions (pinned to commit SHAs).",
   "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
-  "enabledManagers": ["kubernetes", "github-actions", "custom.regex"],
+  "enabledManagers": ["kubernetes", "argocd", "helm-values", "github-actions", "custom.regex"],
   "kubernetes": {
     "managerFilePatterns": ["/^apps/.+\\.yaml$/"]
+  },
+  "argocd": {
+    "managerFilePatterns": ["/^argocd/apps/.+\\.yaml$/"]
+  },
+  "helm-values": {
+    "managerFilePatterns": ["/^(monitoring|logging)/.+/values\\.yaml$/"]
   },
   "customManagers": [
     {
       "customType": "regex",
-      "description": "Tool images in the workflows, written as name:tag@sha256:digest",
-      "managerFilePatterns": ["/^\\.github/workflows/.+\\.ya?ml$/"],
+      "description": "Tool images in the workflows and scripts, written as name:tag@sha256:digest",
+      "managerFilePatterns": ["/^\\.github/workflows/.+\\.ya?ml$/", "/^scripts/.+\\.sh$/"],
       "matchStrings": [
         "(?<depName>[a-z0-9][a-z0-9./_-]*):(?<currentValue>[^@\\s\"']+)@(?<currentDigest>sha256:[a-f0-9]{64})"
       ],

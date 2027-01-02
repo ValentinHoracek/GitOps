@@ -32,7 +32,8 @@ jobs:
     name: Manifests
     runs-on: ubuntu-latest
     env:
-      # Schemas for kinds that are not built into Kubernetes (Argo CD Application), pinned to a commit
+      # Schemas for kinds that are not built into Kubernetes (Argo CD Application, Prometheus Operator kinds),
+      # pinned to a commit
       CRD_SCHEMAS: https://raw.githubusercontent.com/datreeio/CRDs-catalog/d2e317b7e8745be8edec578f8fab731be1a4a345/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
     steps:
       - name: Checkout repository
@@ -54,6 +55,34 @@ jobs:
                   -strict -summary -schema-location default -schema-location "${CRD_SCHEMAS}" -
           done
 
+      # Charts (monitoring, logging) rendered the way Argo CD renders them (scripts/render-charts.sh), then checked
+      # the same way
+      - name: Charts (helm template, kubeconform)
+        run: |
+          set -euo pipefail
+          bash scripts/render-charts.sh
+          if [ -z "$(find rendered -name '*.yaml')" ]; then exit 0; fi
+          # CustomResourceDefinition itself has no schema in kubeconform's catalog; the CRDs come unchanged from the
+          # upstream chart, and the objects that use them are checked against their schemas (CRD_SCHEMAS)
+          docker run --rm -v "$PWD":/repo -w /repo ghcr.io/yannh/kubeconform:v0.8.0@sha256:faffaf43f95aa6425306e1ab8d6fcad72acb9049158f38e574c085ea1ec0f64e \
+            -strict -summary -skip CustomResourceDefinition -schema-location default -schema-location "${CRD_SCHEMAS}" rendered
+
+      # Alert rules (PrometheusRule objects in monitoring/rules/) checked by promtool, from the same Prometheus image
+      # as in the cluster: a broken rule fails here, not in Prometheus
+      - name: Alert rules (promtool)
+        run: |
+          set -euo pipefail
+          if [ -z "$(find monitoring/rules -name '*.yaml' 2>/dev/null)" ]; then echo "No alert rules yet."; exit 0; fi
+          mkdir -p rendered/rules
+          files=()
+          for rule in monitoring/rules/*.yaml; do
+            name="$(basename "$rule")"
+            docker run --rm -i mikefarah/yq:4.55.1@sha256:fa87b3ad7c976c0bed64906caf15d7038da29b47d70259a613aa7694de6dc71b '.spec' < "$rule" > "rendered/rules/${name}"
+            files+=("/rules/${name}")
+          done
+          docker run --rm -v "$PWD/rendered/rules":/rules:ro --entrypoint /bin/promtool quay.io/prometheus/prometheus:v3.17.0@sha256:6f3b8b7ead4fb2d146b89503b5d244ee51dfa58316badee0fabbbca78c141438 \
+            check rules "${files[@]}"
+
       - name: Argo CD applications (kubeconform)
         run: |
           set -euo pipefail
@@ -70,5 +99,14 @@ jobs:
         with:
           persist-credentials: false
 
+      # The charts are rendered first (rendered/), so Checkov sees what Argo CD deploys, not only the values.
+      # A finding is fixed in the values or skipped in .checkov.yaml with its check ID and the reason.
+      - name: Render charts
+        run: bash scripts/render-charts.sh
+
       - name: Checkov
-        run: docker run --rm -v "$PWD":/data bridgecrew/checkov:3.4.14@sha256:3f1d4443b31f76a125764803a786f1370a0fe84627d531e8890b7b5d35f73511 -d /data --framework kubernetes github_actions --compact --quiet
+        run: |
+          set -euo pipefail
+          config=()
+          if [ -f .checkov.yaml ]; then config=(--config-file /data/.checkov.yaml); fi
+          docker run --rm -v "$PWD":/data bridgecrew/checkov:3.4.14@sha256:3f1d4443b31f76a125764803a786f1370a0fe84627d531e8890b7b5d35f73511 -d /data --framework kubernetes github_actions --compact --quiet "${config[@]}"
