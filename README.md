@@ -8,13 +8,25 @@ back. So **a merge to `main` is a deployment**: `main` changes only through a pu
 
 The platform itself (server, k3s, Argo CD, Cloudflare) is built by the DevOps repo; this repo only says what runs on it.
 
+## What an app may do
+
+Set in the DevOps repo (reviewed there), not here, so a change in this repo cannot widen it:
+- **Projects:** every `Application` names an Argo CD project: `apps` (the status page), `monitoring`, `logging`. A
+  project allows one namespace, its chart repositories and a list of kinds; Argo CD refuses anything else.
+- **Namespaces, RBAC and Secrets** come from Ansible (DevOps repo). This repo holds none of them: no `Namespace`
+  objects (`CreateNamespace=false`), no Roles or bindings (charts run with `rbac.create: false`), no Secrets, and
+  nothing private (no email, no token), because this repo is public.
+- A new app in a new namespace, or a new kind of object, therefore needs a DevOps PR first.
+
 ## Layout
 
 | Path | What it holds |
 |---|---|
 | `argocd/apps/` | One Argo CD `Application` per app. The root app `platform` (created by the DevOps repo) reads this folder, so adding a file here adds an app ("app of apps"). |
 | `apps/<name>/` | The Kubernetes manifests of one app, built with Kustomize (`kustomization.yaml`). |
-| `scripts/` | Helper scripts for the checks. |
+| `monitoring/`, `logging/` | Values for upstream Helm charts (the Argo CD app names the chart and version), plus our own objects (NetworkPolicies, alert rules). |
+| `scripts/` | Helper scripts for the checks: `check-image-pins.sh`, `render-charts.sh`. |
+| `rendered/` | Not in git: the charts rendered by `scripts/render-charts.sh` (one file per object), for the checks. |
 
 ## Change the "platform is up" page
 
@@ -27,7 +39,9 @@ within about 3 minutes (`https://status.valentinhoracek.com`, while the platform
 | Check | What it proves |
 |---|---|
 | Workflow lint | The workflows are valid (actionlint) and every container image is pinned by digest (`scripts/check-image-pins.sh`). |
-| Manifests | Each app, built with Kustomize the way Argo CD builds it, matches the Kubernetes schemas (kubeconform, strict). |
-| Checkov | No insecure settings in the manifests and workflows. |
+| Manifests | Each app, built the way Argo CD builds it (Kustomize, or Helm 4.3.3 like Argo CD v3.6.7 for the charts), matches the Kubernetes schemas (kubeconform, strict); alert rules pass `promtool check rules`. |
+| Checkov | No insecure settings in the manifests, the rendered charts and the workflows. A finding is fixed in the values or skipped in `.checkov.yaml` with its check ID and the reason. |
 
-Renovate keeps the images and actions up to date (one run a week).
+Render the charts locally (Docker, from the repo root): `bash scripts/render-charts.sh`, then look in `rendered/`.
+
+Renovate keeps the images, chart versions and actions up to date (one run a week).

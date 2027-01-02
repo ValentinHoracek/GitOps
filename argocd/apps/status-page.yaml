@@ -9,7 +9,7 @@ metadata:
   finalizers:
     - resources-finalizer.argocd.argoproj.io
 spec:
-  project: default
+  project: apps # DevOps repo (Ansible): only namespace status-page, only the kinds of this app
   source:
     repoURL: https://github.com/ValentinHoracek/GitOps.git
     targetRevision: main
@@ -22,4 +22,4 @@ spec:
       prune: true    # an object removed from git is removed from the cluster
       selfHeal: true # a change made by hand in the cluster is put back
     syncOptions:
-      - CreateNamespace=false # the namespace comes from apps/status-page/namespace.yaml
+      - CreateNamespace=false # the namespace is made by Ansible (DevOps repo); Argo CD cannot create namespaces
